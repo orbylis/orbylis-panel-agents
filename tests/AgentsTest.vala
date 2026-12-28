@@ -50,6 +50,13 @@ Gtk.CheckButton choice_of (Gtk.Widget popover, string name) {
     error ("no agent called %s", name);
 }
 
+Gtk.Window show (Gtk.Widget widget) {
+    var window = new Gtk.Window () { child = widget };
+    window.present ();
+    wait_until (() => widget.get_mapped ());
+    return window;
+}
+
 void write_file (string name, string contents, int mode = 0600) {
     var path = Path.build_filename (home, name);
     DirUtils.create_with_parents (Path.get_dirname (path), 0700);
@@ -122,7 +129,8 @@ void test_sessions () {
     wait_until (() => !FileUtils.test (Path.build_filename (home, "run/oculus-agent/gone.json"), FileTest.EXISTS));
 
     var popover = new Agents.PopoverWidget ();
-    assert_nonnull (label_with (popover, "<b>Codex</b>"));
+    var window = show (popover);
+    wait_until (() => label_with (popover, "<b>Codex</b>") != null);
     assert_nonnull (label_with (popover, "Codex-work"));
     assert_nonnull (label_with (popover, "Runs without asking. Snapshot taken first."));
     assert_null (label_with (popover, "No snapshot."));
@@ -161,7 +169,8 @@ void test_sessions () {
     }
 
     sessions.reload ();
-    assert_cmpuint (sessions.list.length, CompareOperator.EQ, 0);
+    wait_until (() => sessions.list.length == 0);
+    window.destroy ();
 }
 
 /* With no agent listed (the program fails), running sessions are still shown */
@@ -178,6 +187,7 @@ void test_agents () {
     var popover = (Agents.PopoverWidget) indicator.get_widget ();
     assert_true (popover == indicator.get_widget ());
     assert_true (icon == indicator.get_display_widget ());
+    var window = show (popover);
 
     wait_until (() => catalog.installed.length == 1);
     wait_until (() => label_with (popover, "Sign in to see usage limits") == null &&
@@ -240,6 +250,108 @@ void test_agents () {
     assert_null (label_with (popover, "<b>Codex</b>"));
     ai.set_boolean ("enabled", true);
     wait_until (() => indicator.visible && catalog.installed.length == 2);
+    window.destroy ();
+}
+
+/* A popover nobody sees is not built, and is up to date when shown */
+void test_closed_popover () {
+    var catalog = Agents.Catalog.get_default ();
+    catalog.set_enabled (true);
+    var popover = new Agents.PopoverWidget ();
+    var process = running ();
+    write_session ("one.json", "Running", int.parse (process.get_identifier ()), false, "");
+    wait_until (() => catalog.installed.length == 1 && catalog.installed[0].limits.length > 0
+                      && Agents.Sessions.get_default ().list.length == 1);
+    assert_null (label_with (popover, "<b>Codex</b>"));
+    assert_null (label_with (popover, "<b>Running</b>"));
+
+    var window = show (popover);
+    assert_nonnull (label_with (popover, "<b>Codex</b>"));
+    assert_nonnull (label_with (popover, "<b>Running</b>"));
+    assert_nonnull (label_with (popover, "Month · 50%"));
+    window.destroy ();
+    process.force_exit ();
+}
+
+/* What has not changed keeps its widgets, and what goes is freed */
+void test_rows_kept () {
+    var catalog = Agents.Catalog.get_default ();
+    var sessions = Agents.Sessions.get_default ();
+    catalog.set_enabled (true);
+    var popover = new Agents.PopoverWidget ();
+    var window = show (popover);
+    var process = running ();
+    write_session ("one.json", "Running", int.parse (process.get_identifier ()), false, "");
+    wait_until (() => label_with (popover, "Month · 50%") != null && label_with (popover, "<b>Running</b>") != null);
+
+    var choice = choice_of (popover, "Codex");
+    var used = label_with (popover, "Month · 50%");
+    var session = label_with (popover, "<b>Running</b>");
+    catalog.changed ();
+    sessions.changed ();
+    assert_true (choice_of (popover, "Codex") == choice);
+    assert_true (label_with (popover, "Month · 50%") == used);
+    assert_true (label_with (popover, "<b>Running</b>") == session);
+
+    // New figures go into the row that is there
+    catalog.installed[0].limits[2].percent = 0.6;
+    catalog.changed ();
+    assert_nonnull (label_with (popover, "Month · 60%"));
+    assert_true (choice_of (popover, "Codex") == choice);
+
+    var weak_choice = WeakRef (choice);
+    var weak_session = WeakRef (session);
+    choice = null;
+    used = null;
+    session = null;
+    process.force_exit ();
+    FileUtils.unlink (Path.build_filename (home, "run/oculus-agent/one.json"));
+    wait_until (() => weak_session.get () == null);
+    catalog.set_enabled (false);
+    wait_until (() => weak_choice.get () == null);
+    window.destroy ();
+}
+
+/* A row that is dropped is freed: nothing its handlers hold keeps it */
+void test_rows_freed () {
+    var catalog = Agents.Catalog.get_default ();
+    catalog.set_enabled (true);
+    var popover = new Agents.PopoverWidget ();
+    var window = show (popover);
+    wait_until (() => label_with (popover, "<b>Codex</b>") != null);
+
+    var weak_choice = WeakRef (choice_of (popover, "Codex"));
+    catalog.set_enabled (false);
+    wait_until (() => weak_choice.get () == null);
+
+    var weak_popover = WeakRef (popover);
+    window.child = null;
+    popover = null;
+    wait_until (() => weak_popover.get () == null);
+    window.destroy ();
+}
+
+/* Reading the session records never holds up the main loop, however long one takes */
+void test_slow_record () {
+    var sessions = Agents.Sessions.get_default ();
+    var process = running ();
+    var path = Path.build_filename (home, "run/oculus-agent/slow.json");
+    var record = "{\"name\":\"Slow\",\"pid\":%s,\"auto\":false,\"snapshot\":\"\",\"cwd\":\"/srv\"}".printf (
+        process.get_identifier ());
+    var stall = new Test.Stall ();
+    // A pipe nothing is written into for a while stands for a slow disk
+    assert_cmpint (Posix.mkfifo (path, 0600), CompareOperator.EQ, 0);
+    var writer = new Thread<void> ("writer", () => {
+        Thread.usleep (500 * 1000);
+        var pipe = FileStream.open (path, "w");
+        FileUtils.unlink (path);
+        pipe.puts (record);
+    });
+    sessions.reload ();
+    wait_until (() => sessions.list.length == 1);
+    assert_cmpint64 (stall.finish (50), CompareOperator.LT, Test.Stall.LIMIT_MS);
+    writer.join ();
+    process.force_exit ();
 }
 
 /*
@@ -334,7 +446,7 @@ int main (string[] args) {
     }
     /* Before criticals are fatal: with no portal on the bus, Granite logs one while it looks for the style */
     Granite.init ();
-    Test.init (ref args);
+    GLib.Test.init (ref args);
     Log.set_always_fatal (LogLevelFlags.LEVEL_ERROR | LogLevelFlags.LEVEL_CRITICAL);
 
     var suite = new TestSuite ("indicator");
@@ -342,8 +454,16 @@ int main (string[] args) {
     suite.add (new TestCase ("sessions", sessions.set_up, sessions.run, sessions.tear_down));
     var agents = new AgentsCase (test_agents);
     suite.add (new TestCase ("agents", agents.set_up, agents.run, agents.tear_down));
+    var closed = new AgentsCase (test_closed_popover);
+    suite.add (new TestCase ("closed-popover", closed.set_up, closed.run, closed.tear_down));
+    var rows = new AgentsCase (test_rows_kept);
+    suite.add (new TestCase ("rows-kept", rows.set_up, rows.run, rows.tear_down));
+    var freed = new AgentsCase (test_rows_freed);
+    suite.add (new TestCase ("rows-freed", freed.set_up, freed.run, freed.tear_down));
+    var slow = new AgentsCase (test_slow_record);
+    suite.add (new TestCase ("slow-record", slow.set_up, slow.run, slow.tear_down));
     TestSuite.get_root ().add_suite ((owned) suite);
-    var status = Test.run ();
+    var status = GLib.Test.run ();
     stop_bus ();
     Posix.system ("rm -rf '%s'".printf (home));
     return status;

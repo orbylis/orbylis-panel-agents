@@ -13,6 +13,10 @@ public class Agents.PopoverWidget : Gtk.Box {
     private unowned Catalog catalog;
     private HashTable<string, Gtk.CheckButton> choices = new HashTable<string, Gtk.CheckButton> (str_hash, str_equal);
     private bool updating = false;
+    // What the rows were last built from: unchanged rows are left alone
+    private string shown_agents = "";
+    private HashTable<string, AgentRow> rows = new HashTable<string, AgentRow> (str_hash, str_equal);
+    private HashTable<string, Gtk.Widget> session_rows = new HashTable<string, Gtk.Widget> (str_hash, str_equal);
 
     class construct {
         // The toolkit draws a stub of the bar even for nothing used, which reads as something used
@@ -76,6 +80,10 @@ public class Agents.PopoverWidget : Gtk.Box {
         sessions.changed.connect (update_sessions);
         catalog.changed.connect (update_agents);
         catalog.default_changed.connect (update_choice);
+        map.connect (on_map);
+    }
+
+    private void on_map () {
         update_agents ();
         update_sessions ();
     }
@@ -86,35 +94,64 @@ public class Agents.PopoverWidget : Gtk.Box {
         }
     }
 
+    // Only while shown, here and below: a closed popover is brought up to date when it opens
     private void update_agents () {
+        if (!get_mapped ()) return;
+
+        string[] ids = {};
+        for (int i = 0; i < catalog.installed.length; i++) ids += catalog.installed[i].id;
+        var installed = string.joinv ("\n", ids);
+        // Rows are only made anew when another set of agents is installed
+        if (installed != shown_agents) {
+            shown_agents = installed;
+            add_agents ();
+        }
+
+        for (int i = 0; i < catalog.installed.length; i++) {
+            show_agent (catalog.installed[i], rows[catalog.installed[i].id]);
+        }
+        update_choice ();
+    }
+
+    private void add_agents () {
         clear (agents_box);
         choices.remove_all ();
+        rows.remove_all ();
         Gtk.CheckButton? group = null;
         for (int i = 0; i < catalog.installed.length; i++) {
             var agent = catalog.installed[i];
-            var choice = new Gtk.CheckButton () {
-                valign = CENTER
-            };
-            choice.update_property (Gtk.AccessibleProperty.LABEL, agent.name, -1);
+            var row = new AgentRow (agent);
             if (group == null) {
-                group = choice;
+                group = row.choice;
             } else {
-                choice.group = group;
+                row.choice.group = group;
             }
-            choices.insert (agent.id, choice);
+            choices.insert (agent.id, row.choice);
+            rows.insert (agent.id, row);
+            row.choice.toggled.connect (on_toggled);
             if (i > 0) agents_box.append (new Gtk.Separator (HORIZONTAL));
-            agents_box.append (build_agent (agent, choice));
+            agents_box.append (row);
         }
         // A button alone in its group is a check box; a second, hidden one makes it a radio button
         if (catalog.installed.length == 1) {
             var other = new Gtk.CheckButton () { group = group, visible = false };
             agents_box.append (other);
         }
-        update_choice ();
+    }
+
+    private void on_toggled (Gtk.CheckButton choice) {
+        if (updating || !choice.active) return;
+        foreach (unowned var id in choices.get_keys ()) {
+            if (choices[id] == choice) {
+                catalog.default_agent = id;
+                return;
+            }
+        }
     }
 
     // The default may not be installed, and then none of them is chosen
     private void update_choice () {
+        if (!get_mapped ()) return;
         updating = true;
         var chosen = catalog.default_agent;
         foreach (unowned var id in choices.get_keys ()) choices[id].active = id == chosen;
@@ -122,10 +159,62 @@ public class Agents.PopoverWidget : Gtk.Box {
     }
 
     // The choice, the icon and the name share a line, so they are centred on each other; the limits go under the name
-    private Gtk.Widget build_agent (Agent agent, Gtk.CheckButton choice) {
-        var icon = new Gtk.Image.from_icon_name ("oculus-agent-" + agent.id) {
-            pixel_size = 32
-        };
+    private class AgentRow : Gtk.Grid {
+        public Gtk.CheckButton choice;
+        public Gtk.Box title;
+        public Gtk.Box details;
+        // What title and details were last filled from
+        public string shown = "";
+
+        public AgentRow (Agent agent) {
+            column_spacing = 9;
+            row_spacing = 6;
+            choice = new Gtk.CheckButton () {
+                valign = CENTER
+            };
+            choice.update_property (Gtk.AccessibleProperty.LABEL, agent.name, -1);
+            var icon = new Gtk.Image.from_icon_name ("oculus-agent-" + agent.id) {
+                pixel_size = 32
+            };
+            title = new Gtk.Box (HORIZONTAL, 6) {
+                hexpand = true
+            };
+            details = new Gtk.Box (VERTICAL, 9);
+            attach (choice, 0, 0);
+            attach (icon, 1, 0);
+            attach (title, 2, 0);
+            attach (details, 2, 1);
+            choose_on_click (icon, choice);
+            choose_on_click (title, choice);
+        }
+
+        // The icon and name choose the agent too, not only the small button. Static, so that the handler holds the
+        // button alone and not the row the target is in
+        private static void choose_on_click (Gtk.Widget target, Gtk.CheckButton choice) {
+            var click = new Gtk.GestureClick ();
+            click.released.connect (() => choice.active = true);
+            target.add_controller (click);
+        }
+    }
+
+    // Everything of an agent that the row says, as it says it
+    private static string content_of (Agent agent) {
+        var content = new StringBuilder ();
+        content.append_printf ("%s\n%s\n%s", agent.plan, agent.status, agent.stale ? age_text (agent.fetched_at) : "");
+        for (int i = 0; i < agent.limits.length; i++) {
+            var limit = agent.limits[i];
+            content.append_printf ("\n%s\n%f\n%s", window_text (limit), limit.percent,
+                                   limit.resets_at > 0 ? reset_text (limit.resets_at) : "");
+        }
+        return content.str;
+    }
+
+    private void show_agent (Agent agent, AgentRow row) {
+        var content = content_of (agent);
+        if (content == row.shown) return;
+        row.shown = content;
+        clear (row.title);
+        clear (row.details);
 
         var name = new Gtk.Label (Markup.printf_escaped ("<b>%s</b>", agent.name)) {
             use_markup = true,
@@ -133,48 +222,26 @@ public class Agents.PopoverWidget : Gtk.Box {
             hexpand = true,
             xalign = 0
         };
-        var title = new Gtk.Box (HORIZONTAL, 6) {
-            hexpand = true
-        };
-        title.append (name);
+        row.title.append (name);
         if (agent.plan != "") {
             var plan = small (agent.plan);
             plan.wrap = false;
-            title.append (plan);
+            row.title.append (plan);
         }
 
-        var details = new Gtk.Box (VERTICAL, 9);
         for (int i = 0; i < agent.limits.length; i++) {
-            details.append (build_limit (agent.limits[i]));
+            row.details.append (build_limit (agent.limits[i]));
         }
-        if (agent.limits.length == 0) {
-            title.orientation = VERTICAL;
-            title.spacing = 0;
-            title.valign = CENTER;
-            title.append (small (status_text (agent.status)));
+        var none = agent.limits.length == 0;
+        row.title.orientation = none ? Gtk.Orientation.VERTICAL : Gtk.Orientation.HORIZONTAL;
+        row.title.spacing = none ? 0 : 6;
+        row.title.valign = none ? Gtk.Align.CENTER : Gtk.Align.FILL;
+        if (none) {
+            row.title.append (small (status_text (agent.status)));
         } else if (agent.stale) {
-            details.append (small (age_text (agent.fetched_at)));
+            row.details.append (small (age_text (agent.fetched_at)));
         }
-
-        var grid = new Gtk.Grid () {
-            column_spacing = 9,
-            row_spacing = 6
-        };
-        grid.attach (choice, 0, 0);
-        grid.attach (icon, 1, 0);
-        grid.attach (title, 2, 0);
-        if (details.get_first_child () != null) grid.attach (details, 2, 1);
-
-        // The icon and name choose the agent too, not only the small button
-        foreach (var target in new Gtk.Widget[] { icon, title }) {
-            var click = new Gtk.GestureClick ();
-            click.released.connect (() => choice.active = true);
-            target.add_controller (click);
-        }
-        choice.toggled.connect (() => {
-            if (!updating && choice.active) catalog.default_agent = agent.id;
-        });
-        return grid;
+        row.details.visible = row.details.get_first_child () != null;
     }
 
     private static Gtk.Widget build_limit (Limit limit) {
@@ -254,14 +321,34 @@ public class Agents.PopoverWidget : Gtk.Box {
     }
 
     private void update_sessions () {
-        clear (sessions_box);
+        if (!get_mapped ()) return;
+
+        var wanted = new GenericSet<string> (str_hash, str_equal);
+        Gtk.Widget? previous = null;
         for (int i = 0; i < sessions.list.length; i++) {
-            sessions_box.append (build_session (sessions.list[i]));
+            var s = sessions.list[i];
+            var key = "%d\n%s\n%s\n%s\n%s".printf (s.pid, s.name, s.cwd, s.unattended.to_string (), s.snapshot);
+            wanted.add (key);
+            var row = session_rows[key];
+            if (row == null) {
+                row = build_session (s);
+                session_rows[key] = row;
+                sessions_box.insert_child_after (row, previous);
+            } else {
+                sessions_box.reorder_child_after (row, previous);
+            }
+            previous = row;
+        }
+        foreach (var key in session_rows.get_keys_as_array ()) {
+            if (!wanted.contains (key)) {
+                sessions_box.remove (session_rows[key]);
+                session_rows.remove (key);
+            }
         }
         sessions_section.visible = sessions.list.length > 0;
     }
 
-    private Gtk.Widget build_session (Session s) {
+    private static Gtk.Widget build_session (Session s) {
         var name = new Gtk.Label (Markup.printf_escaped ("<b>%s</b>", s.name)) {
             use_markup = true,
             halign = START,

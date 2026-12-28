@@ -22,6 +22,8 @@ public class Agents.Sessions : Object {
     private static Sessions? instance = null;
     private FileMonitor? monitor = null;
     private string directory;
+    private bool reading = false;
+    private bool read_again = false;
 
     public static unowned Sessions get_default () {
         if (instance == null) {
@@ -42,34 +44,56 @@ public class Agents.Sessions : Object {
         reload ();
     }
 
+    // Reads the records again in the background; `changed` follows. Calls made while one read is on its way are
+    // answered by one more.
     public void reload () {
-        var found = new GenericArray<Session> ();
-        try {
-            var dir = Dir.open (directory);
-            string? entry;
-            while ((entry = dir.read_name ()) != null) {
-                if (!entry.has_suffix (".json")) continue;
-                var path = Path.build_filename (directory, entry);
-                var session = read (path);
-                if (session == null) continue;
-                if (Posix.kill ((Posix.pid_t) session.pid, 0) != 0 && Posix.errno == Posix.ESRCH) {
-                    FileUtils.unlink (path);
-                    continue;
-                }
-                found.add (session);
-            }
-        } catch (Error e) {
-            debug ("No sessions: %s", e.message);
+        if (reading) {
+            read_again = true;
+            return;
         }
-        found.sort ((a, b) => a.pid - b.pid);
-        list = found;
-        changed ();
+
+        reading = true;
+        read_all.begin ();
     }
 
-    private static Session? read (string path) {
+    private async void read_all () {
+        do {
+            read_again = false;
+            var found = new GenericArray<Session> ();
+            try {
+                var entries = yield File.new_for_path (directory).enumerate_children_async (
+                    FileAttribute.STANDARD_NAME, FileQueryInfoFlags.NONE);
+                while (true) {
+                    var batch = yield entries.next_files_async (32);
+                    if (batch == null) break;
+                    foreach (var info in batch) {
+                        if (!info.get_name ().has_suffix (".json")) continue;
+                        var file = File.new_for_path (Path.build_filename (directory, info.get_name ()));
+                        var session = yield read (file);
+                        if (session == null) continue;
+                        if (Posix.kill ((Posix.pid_t) session.pid, 0) != 0 && Posix.errno == Posix.ESRCH) {
+                            file.delete_async.begin ();
+                            continue;
+                        }
+                        found.add (session);
+                    }
+                }
+            } catch (Error e) {
+                debug ("No sessions: %s", e.message);
+            }
+            found.sort ((a, b) => a.pid - b.pid);
+            list = found;
+            changed ();
+        } while (read_again);
+        reading = false;
+    }
+
+    private static async Session? read (File file) {
         try {
+            uint8[] contents;
+            yield file.load_contents_async (null, out contents, null);
             var parser = new Json.Parser ();
-            parser.load_from_file (path);
+            parser.load_from_data ((string) contents);
             var o = parser.get_root ().get_object ();
             var s = new Session ();
             s.name = o.get_string_member ("name");

@@ -9,6 +9,7 @@ test_schemas = custom_target(
 agents_test = executable(
     'agents-test',
     'AgentsTest.vala',
+    'Stall.vala',
     indicator_sources,
     config_file,
     dependencies: plug_deps,
