@@ -9,6 +9,10 @@ public class Agents.PopoverWidget : Gtk.Box {
     private Gtk.Box agents_box;
     private Gtk.Box sessions_box;
     private Gtk.Box sessions_section;
+    private Gtk.Box model_section;
+    private Gtk.DropDown model_dropdown;
+    // What the drop-down was last filled from
+    private string shown_models = "";
     private unowned Sessions sessions;
     private unowned Catalog catalog;
     private HashTable<string, Gtk.CheckButton> choices = new HashTable<string, Gtk.CheckButton> (str_hash, str_equal);
@@ -43,6 +47,21 @@ public class Agents.PopoverWidget : Gtk.Box {
             max_content_height = 520,
             child = agents_box
         };
+
+        model_dropdown = new Gtk.DropDown (null, null) {
+            hexpand = true,
+            factory = model_labels (20),
+            list_factory = model_labels (-1),
+            header_factory = model_headers ()
+        };
+        model_dropdown.update_property (Gtk.AccessibleProperty.LABEL, _("Model"), -1);
+        model_dropdown.notify["selected"].connect (on_model_chosen);
+        // It sits in the default agent's own block, under its name and limits
+        model_section = new Gtk.Box (HORIZONTAL, 9) {
+            visible = false
+        };
+        model_section.append (new Gtk.Label (_("Model")));
+        model_section.append (model_dropdown);
 
         sessions_box = new Gtk.Box (VERTICAL, 12) {
             margin_start = 12,
@@ -80,12 +99,89 @@ public class Agents.PopoverWidget : Gtk.Box {
         sessions.changed.connect (update_sessions);
         catalog.changed.connect (update_agents);
         catalog.default_changed.connect (update_choice);
+        catalog.default_changed.connect (update_models);
+        catalog.models_changed.connect (update_models);
         map.connect (on_map);
     }
 
     private void on_map () {
         update_agents ();
+        update_models ();
+        catalog.refresh_models.begin ();
         update_sessions ();
+    }
+
+    // Also while closed: the popover has to open at the height it keeps
+    private void update_models () {
+        var content = new StringBuilder ();
+        foreach (var model in catalog.models) content.append_printf ("%s\n%s\n%s\n", model.id, model.label, model.group);
+        updating = true;
+        if (content.str != shown_models) {
+            shown_models = content.str;
+            var groups = new GLib.ListStore (typeof (GLib.ListStore));
+            GLib.ListStore? group = null;
+            for (var i = 0; i < catalog.models.length; i++) {
+                if (group == null || catalog.models[i].group != catalog.models[i - 1].group) {
+                    group = new GLib.ListStore (typeof (ModelOption));
+                    groups.append (group);
+                }
+                group.append (catalog.models[i]);
+            }
+            // A flattened list of lists, so the drop-down can head each group
+            model_dropdown.model = new Gtk.FlattenListModel (groups);
+        }
+        for (var i = 0; i < catalog.models.length; i++) {
+            if (catalog.models[i].id == catalog.chosen_model) model_dropdown.selected = i;
+        }
+        updating = false;
+        // The row stays while another agent's models are on the way, so that the popover keeps its height
+        model_dropdown.sensitive = catalog.models_of == catalog.default_agent;
+        model_section.visible = catalog.models.length > 0;
+        place_model (rows[catalog.default_agent]);
+    }
+
+    private void on_model_chosen () {
+        if (updating || model_dropdown.selected >= catalog.models.length) return;
+        catalog.choose_model (catalog.models[model_dropdown.selected].id);
+    }
+
+    private static Gtk.ListItemFactory model_labels (int chars) {
+        var factory = new Gtk.SignalListItemFactory ();
+        factory.setup.connect ((item) => {
+            var label = new Gtk.Label (null) { halign = START, xalign = 0 };
+            if (chars > 0) {
+                label.ellipsize = Pango.EllipsizeMode.END;
+                label.max_width_chars = chars;
+            }
+            ((Gtk.ListItem) item).child = label;
+        });
+        factory.bind.connect ((item) => {
+            var row = (Gtk.ListItem) item;
+            ((Gtk.Label) row.child).label = ((ModelOption) row.item).label;
+        });
+        return factory;
+    }
+
+    private static Gtk.ListItemFactory model_headers () {
+        var factory = new Gtk.SignalListItemFactory ();
+        factory.setup.connect ((item) => {
+            var label = new Gtk.Label (null) { halign = START, xalign = 0 };
+            label.add_css_class (Granite.CssClass.SMALL);
+            label.add_css_class (Granite.CssClass.DIM);
+            ((Gtk.ListHeader) item).child = label;
+        });
+        factory.bind.connect ((item) => {
+            var header = (Gtk.ListHeader) item;
+            var label = (Gtk.Label) header.child;
+            switch (((ModelOption) header.item).group) {
+                case "cloud": label.label = _("Online"); break;
+                case "older": label.label = _("Earlier Versions"); break;
+                case "local": label.label = _("On This Computer"); break;
+                default: label.label = ""; break;
+            }
+            label.visible = label.label != "";
+        });
+        return factory;
     }
 
     private static void clear (Gtk.Box box) {
@@ -114,6 +210,7 @@ public class Agents.PopoverWidget : Gtk.Box {
     }
 
     private void add_agents () {
+        place_model (null);
         clear (agents_box);
         choices.remove_all ();
         rows.remove_all ();
@@ -156,6 +253,14 @@ public class Agents.PopoverWidget : Gtk.Box {
         var chosen = catalog.default_agent;
         foreach (unowned var id in choices.get_keys ()) choices[id].active = id == chosen;
         updating = false;
+        place_model (rows[chosen]);
+    }
+
+    private void place_model (AgentRow? row) {
+        var held_by = (Gtk.Grid?) model_section.parent;
+        if (held_by == row) return;
+        if (held_by != null) held_by.remove (model_section);
+        if (row != null) row.attach (model_section, 2, 2);
     }
 
     // The choice, the icon and the name share a line, so they are centred on each other; the limits go under the name

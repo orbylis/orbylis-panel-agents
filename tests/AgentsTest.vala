@@ -253,6 +253,39 @@ void test_agents () {
     window.destroy ();
 }
 
+/* The model drop-down shows what the default agent can run with, and saves the choice for that agent */
+void test_models () {
+    var settings = new Settings ("com.oculusdesktop.agent");
+    write_file ("models.json", """{"choice":"local:small","models":[
+        {"id":"cloud:big","name":"Big","group":"cloud","follows":true,"missing":false},
+        {"id":"local:small","name":"Small","group":"local","follows":false,"missing":false}]}""");
+    write_file ("installed.json", "[{\"id\":\"codex\",\"name\":\"Codex\"},{\"id\":\"claude\",\"name\":\"Claude\"}]");
+    var catalog = Agents.Catalog.get_default ();
+    catalog.set_enabled (true);
+    var popover = new Agents.PopoverWidget ();
+    var window = show (popover);
+    wait_until (() => find_all (popover, typeof (Gtk.DropDown)).size > 0);
+    var dropdown = (Gtk.DropDown) find_all (popover, typeof (Gtk.DropDown))[0];
+    wait_until (() => dropdown.model != null && dropdown.model.get_n_items () == 3 && dropdown.parent.visible);
+    assert_cmpuint (dropdown.selected, CompareOperator.EQ, 2);
+    assert_cmpuint ((uint) settings.get_value ("models").n_children (), CompareOperator.EQ, 0);
+    // In the default agent's block, and it goes with the default
+    var row = dropdown.parent.parent;
+    assert_nonnull (label_with (row, "<b>Codex</b>"));
+    settings.set_string ("default-agent", "claude");
+    wait_until (() => dropdown.parent.parent != row);
+    assert_nonnull (label_with (dropdown.parent.parent, "<b>Claude</b>"));
+    settings.set_string ("default-agent", "codex");
+    wait_until (() => dropdown.parent.parent == row && dropdown.sensitive);
+    assert_cmpstr (((Agents.ModelOption) dropdown.model.get_item (1)).label, CompareOperator.EQ, "Big (newest)");
+
+    dropdown.selected = 1;
+    var saved = settings.get_value ("models").lookup_value ("codex", VariantType.STRING);
+    assert_cmpstr (saved.get_string (), CompareOperator.EQ, "cloud:big");
+    window.destroy ();
+    FileUtils.unlink (Path.build_filename (home, "models.json"));
+}
+
 /* A popover nobody sees is not built, and is up to date when shown */
 void test_closed_popover () {
     var catalog = Agents.Catalog.get_default ();
@@ -371,6 +404,7 @@ class AgentsCase {
         write_file ("agent", "#!/bin/sh\ncat \"$HOME/${1#--}.json\"\n", 0700);
         Environment.set_variable ("OCULUS_AGENT_PROGRAM", Path.build_filename (home, "agent"), true);
         new Settings ("com.oculusdesktop.agent").reset ("default-agent");
+        new Settings ("com.oculusdesktop.agent").reset ("models");
         new Settings ("com.oculusdesktop.ai").reset ("enabled");
     }
 
@@ -454,6 +488,8 @@ int main (string[] args) {
     suite.add (new TestCase ("sessions", sessions.set_up, sessions.run, sessions.tear_down));
     var agents = new AgentsCase (test_agents);
     suite.add (new TestCase ("agents", agents.set_up, agents.run, agents.tear_down));
+    var models = new AgentsCase (test_models);
+    suite.add (new TestCase ("models", models.set_up, models.run, models.tear_down));
     var closed = new AgentsCase (test_closed_popover);
     suite.add (new TestCase ("closed-popover", closed.set_up, closed.run, closed.tear_down));
     var rows = new AgentsCase (test_rows_kept);

@@ -29,18 +29,38 @@ public class Agents.Agent : Object {
     public GenericArray<Limit> limits = new GenericArray<Limit> ();
 }
 
+// One model that can be chosen for an agent, as oculus-agent --models lists it
+public class Agents.ModelOption : Object {
+    public string id { get; construct; }
+    public string label { get; construct; }
+    // "" (the agent's own choice), "cloud", "older" or "local"
+    public string group { get; construct; }
+
+    public ModelOption (string id, string label, string group) {
+        Object (id: id, label: label, group: group);
+    }
+}
+
 /**
  * The installed coding agents, how much of their usage limits each has used, and which one is the default. Both lists
  * come from oculus-agent; the default is its setting, the same one AI Settings changes.
  */
 public class Agents.Catalog : Object {
     private const string SCHEMA = "com.oculusdesktop.agent";
+    private const string MODELS = "models";
     private const int INSTALLED_SECONDS = 5 * 60;
     private const int USAGE_SECONDS = 15 * 60;
 
     public GenericArray<Agent> installed { get; private set; default = new GenericArray<Agent> (); }
     public signal void changed ();
     public signal void default_changed ();
+    // What the default agent can run with, its own choice first; empty until asked, or when it cannot be said
+    public ModelOption[] models = {};
+    public string chosen_model = "";
+    public signal void models_changed ();
+    private uint models_asked = 0;
+    // The agent they are of; while another is the default they are out of date
+    public string models_of { get; private set; default = ""; }
 
     private static Catalog? instance = null;
     private GLib.Settings? settings = null;
@@ -63,7 +83,13 @@ public class Agents.Catalog : Object {
         var source = SettingsSchemaSource.get_default ();
         if (source != null && source.lookup (SCHEMA, true) != null) {
             settings = new GLib.Settings (SCHEMA);
-            settings.changed["default-agent"].connect (() => default_changed ());
+            settings.changed["default-agent"].connect (() => {
+                default_changed ();
+                refresh_models.begin ();
+            });
+            if (settings.settings_schema.has_key (MODELS)) {
+                settings.changed[MODELS].connect (() => models_changed ());
+            }
             // Read once, so that changes are signalled
             settings.get_string ("default-agent");
         }
@@ -72,6 +98,57 @@ public class Agents.Catalog : Object {
     public string default_agent {
         owned get { return settings != null ? settings.get_string ("default-agent") : ""; }
         set { if (settings != null && value != default_agent) settings.set_string ("default-agent", value); }
+    }
+
+    // Asked before the popover opens, and again when it does: a popover that grows while open is closed by the toolkit,
+    // and the first answer for an agent can take a while
+    public async void refresh_models () {
+        if (!enabled || settings == null || !settings.settings_schema.has_key (MODELS)) return;
+        var asked = ++models_asked;
+        var agent = default_agent;
+        if (agent != models_of) models_changed ();
+        string? output = null;
+        try {
+            var program = Environment.get_variable ("OCULUS_AGENT_PROGRAM") ?? "oculus-agent";
+            var child = new Subprocess (SubprocessFlags.STDOUT_PIPE | SubprocessFlags.STDERR_SILENCE,
+                                        program, "--models", "--json", "--agent", agent);
+            yield child.communicate_utf8_async (null, null, out output, null);
+            if (asked != models_asked || !enabled || !child.get_successful () || output == null) return;
+            var parser = new Json.Parser ();
+            parser.load_from_data (output);
+            var root = parser.get_root ().get_object ();
+            ModelOption[] found = { new ModelOption ("", _("Agent’s own choice"), "") };
+            root.get_array_member ("models").foreach_element ((array, i, node) => {
+                var model = node.get_object ();
+                var name = model.get_string_member ("name");
+                if (model.get_boolean_member ("missing")) {
+                    name = name == "" ? _("A model that is not installed") : _("%s (not available)").printf (name);
+                } else if (model.get_boolean_member ("follows")) {
+                    name = _("%s (newest)").printf (name);
+                }
+                found += new ModelOption (model.get_string_member ("id"), name, model.get_string_member ("group"));
+            });
+            models = found;
+            models_of = agent;
+            chosen_model = root.get_string_member ("choice");
+            models_changed ();
+        } catch (Error e) {
+            debug ("Could not list the agent's models: %s", e.message);
+        }
+    }
+
+    public void choose_model (string id) {
+        var agent = default_agent;
+        if (settings == null || id == chosen_model || agent != models_of) return;
+        var saved = new VariantBuilder (new VariantType ("a{ss}"));
+        var iter = settings.get_value (MODELS).iterator ();
+        string key, value;
+        while (iter.next ("{ss}", out key, out value)) {
+            if (key != agent) saved.add ("{ss}", key, value);
+        }
+        saved.add ("{ss}", agent, id);
+        chosen_model = id;
+        settings.set_value (MODELS, saved.end ());
     }
 
     public Agent? find (string id) {
@@ -105,6 +182,7 @@ public class Agents.Catalog : Object {
                 return Source.CONTINUE;
             });
             refresh_installed.begin ();
+            refresh_models.begin ();
         } else {
             monitors = {};
             foreach (var id in new uint[] { installed_timer, usage_timer, soon }) {
@@ -112,7 +190,10 @@ public class Agents.Catalog : Object {
             }
             installed_timer = usage_timer = soon = 0;
             installed = new GenericArray<Agent> ();
+            models = {};
+            models_of = "";
             changed ();
+            models_changed ();
         }
     }
 
