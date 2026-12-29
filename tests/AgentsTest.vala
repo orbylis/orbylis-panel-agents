@@ -75,7 +75,7 @@ string limit (string window, string name, int minutes, string percent, int64 res
 }
 
 void write_session (string file, string name, int pid, bool unattended, string snapshot) {
-    write_file ("run/oculus-agent/" + file,
+    write_file ("run/orbylis-agent/" + file,
         "{\"name\":\"%s\",\"pid\":%d,\"auto\":%s,\"snapshot\":\"%s\",\"cwd\":\"/srv/projects/%s-work\"}".printf (
             name, pid, unattended.to_string (), snapshot, name));
 }
@@ -121,12 +121,12 @@ void test_sessions () {
     write_session ("one.json", "Codex", int.parse (first.get_identifier ()), true, "snap");
     write_session ("two.json", "Claude", int.parse (second.get_identifier ()), false, "");
     write_session ("gone.json", "Gone", gone_pid, false, "");
-    write_file ("run/oculus-agent/bad.json", "not json");
-    write_file ("run/oculus-agent/notes.txt", "x");
+    write_file ("run/orbylis-agent/bad.json", "not json");
+    write_file ("run/orbylis-agent/notes.txt", "x");
     // The folder is watched
     wait_until (() => sessions.list.length == 2);
     assert_cmpint (sessions.list[0].pid, CompareOperator.LT, sessions.list[1].pid);
-    wait_until (() => !FileUtils.test (Path.build_filename (home, "run/oculus-agent/gone.json"), FileTest.EXISTS));
+    wait_until (() => !FileUtils.test (Path.build_filename (home, "run/orbylis-agent/gone.json"), FileTest.EXISTS));
 
     var popover = new Agents.PopoverWidget ();
     var window = show (popover);
@@ -175,12 +175,12 @@ void test_sessions () {
 
 /* With no agent listed (the program fails), running sessions are still shown */
 void test_sessions_alone () {
-    Environment.set_variable ("OCULUS_AGENT_PROGRAM", "false", true);
+    Environment.set_variable ("ORBYLIS_AGENT_PROGRAM", "false", true);
     test_sessions ();
 }
 
 void test_agents () {
-    var settings = new Settings ("com.oculusdesktop.agent");
+    var settings = new Settings ("org.orbylis.agent");
     var catalog = Agents.Catalog.get_default ();
     var indicator = new Agents.Indicator ();
     var icon = (Gtk.Image) indicator.get_display_widget ();
@@ -243,7 +243,7 @@ void test_agents () {
     }
 
     // Turning AI off hides everything, and on reads it again
-    var ai = new Settings ("com.oculusdesktop.ai");
+    var ai = new Settings ("org.orbylis.ai");
     ai.set_boolean ("enabled", false);
     wait_until (() => !indicator.visible);
     assert_cmpuint (catalog.installed.length, CompareOperator.EQ, 0);
@@ -255,7 +255,7 @@ void test_agents () {
 
 /* The model drop-down shows what the default agent can run with, and saves the choice for that agent */
 void test_models () {
-    var settings = new Settings ("com.oculusdesktop.agent");
+    var settings = new Settings ("org.orbylis.agent");
     write_file ("models.json", """{"choice":"local:small","models":[
         {"id":"cloud:big","name":"Big","group":"cloud","follows":true,"missing":false},
         {"id":"local:small","name":"Small","group":"local","follows":false,"missing":false}]}""");
@@ -338,7 +338,7 @@ void test_rows_kept () {
     used = null;
     session = null;
     process.force_exit ();
-    FileUtils.unlink (Path.build_filename (home, "run/oculus-agent/one.json"));
+    FileUtils.unlink (Path.build_filename (home, "run/orbylis-agent/one.json"));
     wait_until (() => weak_session.get () == null);
     catalog.set_enabled (false);
     wait_until (() => weak_choice.get () == null);
@@ -368,7 +368,7 @@ void test_rows_freed () {
 void test_slow_record () {
     var sessions = Agents.Sessions.get_default ();
     var process = running ();
-    var path = Path.build_filename (home, "run/oculus-agent/slow.json");
+    var path = Path.build_filename (home, "run/orbylis-agent/slow.json");
     var record = "{\"name\":\"Slow\",\"pid\":%s,\"auto\":false,\"snapshot\":\"\",\"cwd\":\"/srv\"}".printf (
         process.get_identifier ());
     var stall = new Test.Stall ();
@@ -402,10 +402,10 @@ class AgentsCase {
         write_file ("installed.json", "[{\"id\":\"codex\",\"name\":\"Codex\"}]");
         write_usage ();
         write_file ("agent", "#!/bin/sh\ncat \"$HOME/${1#--}.json\"\n", 0700);
-        Environment.set_variable ("OCULUS_AGENT_PROGRAM", Path.build_filename (home, "agent"), true);
-        new Settings ("com.oculusdesktop.agent").reset ("default-agent");
-        new Settings ("com.oculusdesktop.agent").reset ("models");
-        new Settings ("com.oculusdesktop.ai").reset ("enabled");
+        Environment.set_variable ("ORBYLIS_AGENT_PROGRAM", Path.build_filename (home, "agent"), true);
+        new Settings ("org.orbylis.agent").reset ("default-agent");
+        new Settings ("org.orbylis.agent").reset ("models");
+        new Settings ("org.orbylis.ai").reset ("enabled");
     }
 
     public void run (void* fixture) {
@@ -418,8 +418,8 @@ class AgentsCase {
         wait_until (() => get_monotonic_time () > until);
         Agents.Catalog.get_default ().set_enabled (false);
         foreach (unowned var name in new string[] { "installed.json", "usage.json", "agent", ".local/bin/claude",
-                                                   "run/oculus-agent/one.json", "run/oculus-agent/two.json",
-                                                   "run/oculus-agent/bad.json", "run/oculus-agent/notes.txt" }) {
+                                                   "run/orbylis-agent/one.json", "run/orbylis-agent/two.json",
+                                                   "run/orbylis-agent/bad.json", "run/orbylis-agent/notes.txt" }) {
             FileUtils.unlink (Path.build_filename (home, name));
         }
         Agents.Sessions.get_default ().reload ();

@@ -1,6 +1,6 @@
 /*
  * SPDX-License-Identifier: GPL-2.0-or-later
- * SPDX-FileCopyrightText: 2026 Oculus Desktop Project
+ * SPDX-FileCopyrightText: 2026 Orbylis Desktop Project
  */
 
 public class Agents.Limit : Object {
@@ -22,14 +22,14 @@ public class Agents.Agent : Object {
     public string id;
     public string name;
     public string plan = "";
-    // As oculus-agent --usage says it; empty until it has been asked
+    // As orbylis-agent --usage says it; empty until it has been asked
     public string status = "";
     public bool stale;
     public int64 fetched_at;
     public GenericArray<Limit> limits = new GenericArray<Limit> ();
 }
 
-// One model that can be chosen for an agent, as oculus-agent --models lists it
+// One model that can be chosen for an agent, as orbylis-agent --models lists it
 public class Agents.ModelOption : Object {
     public string id { get; construct; }
     public string label { get; construct; }
@@ -43,10 +43,10 @@ public class Agents.ModelOption : Object {
 
 /**
  * The installed coding agents, how much of their usage limits each has used, and which one is the default. Both lists
- * come from oculus-agent; the default is its setting, the same one AI Settings changes.
+ * come from orbylis-agent; the default is its setting, the same one AI Settings changes.
  */
 public class Agents.Catalog : Object {
-    private const string SCHEMA = "com.oculusdesktop.agent";
+    private const string SCHEMA = "org.orbylis.agent";
     private const string MODELS = "models";
     private const int INSTALLED_SECONDS = 5 * 60;
     private const int USAGE_SECONDS = 15 * 60;
@@ -109,7 +109,7 @@ public class Agents.Catalog : Object {
         if (agent != models_of) models_changed ();
         string? output = null;
         try {
-            var program = Environment.get_variable ("OCULUS_AGENT_PROGRAM") ?? "oculus-agent";
+            var program = Environment.get_variable ("ORBYLIS_AGENT_PROGRAM") ?? "orbylis-agent";
             var child = new Subprocess (SubprocessFlags.STDOUT_PIPE | SubprocessFlags.STDERR_SILENCE,
                                         program, "--models", "--json", "--agent", agent);
             yield child.communicate_utf8_async (null, null, out output, null);
@@ -222,10 +222,10 @@ public class Agents.Catalog : Object {
         });
     }
 
-    // The JSON array oculus-agent prints for one of its lists, or null when it could not be had
+    // The JSON array orbylis-agent prints for one of its lists, or null when it could not be had
     private static async Json.Array? ask (string what) {
         try {
-            var program = Environment.get_variable ("OCULUS_AGENT_PROGRAM") ?? "oculus-agent";
+            var program = Environment.get_variable ("ORBYLIS_AGENT_PROGRAM") ?? "orbylis-agent";
             var child = new Subprocess (SubprocessFlags.STDOUT_PIPE | SubprocessFlags.STDERR_SILENCE, program, what, "--json");
             string? output = null;
             yield child.communicate_utf8_async (null, null, out output, null);
@@ -235,7 +235,7 @@ public class Agents.Catalog : Object {
             var root = parser.get_root ();
             return root != null && root.get_node_type () == Json.NodeType.ARRAY ? root.get_array () : null;
         } catch (Error e) {
-            debug ("Could not run oculus-agent %s: %s", what, e.message);
+            debug ("Could not run orbylis-agent %s: %s", what, e.message);
             return null;
         }
     }

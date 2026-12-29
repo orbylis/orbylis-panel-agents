@@ -1,11 +1,11 @@
 /*
  * SPDX-License-Identifier: GPL-2.0-or-later
- * SPDX-FileCopyrightText: 2026 Oculus Desktop Project
+ * SPDX-FileCopyrightText: 2026 Orbylis Desktop Project
  */
 
 /**
  * Panel indicator for the coding agents: their usage limits, which one is the default, and the sessions started with
- * oculus-agent. Shown while AI is on and an agent is installed.
+ * orbylis-agent. Shown while AI is on and an agent is installed.
  */
 public class Agents.Indicator : Wingpanel.Indicator {
     private Gtk.Image? icon = null;
@@ -30,8 +30,8 @@ public class Agents.Indicator : Wingpanel.Indicator {
         sessions = Sessions.get_default ();
         catalog = Catalog.get_default ();
         var source = SettingsSchemaSource.get_default ();
-        if (source != null && source.lookup ("com.oculusdesktop.ai", true) != null) {
-            ai_settings = new GLib.Settings ("com.oculusdesktop.ai");
+        if (source != null && source.lookup ("org.orbylis.ai", true) != null) {
+            ai_settings = new GLib.Settings ("org.orbylis.ai");
             ai_settings.changed["enabled"].connect (() => {
                 catalog.set_enabled (ai_enabled ());
                 update ();
@@ -47,7 +47,7 @@ public class Agents.Indicator : Wingpanel.Indicator {
 
     public override Gtk.Widget get_display_widget () {
         if (icon == null) {
-            icon = new Gtk.Image.from_icon_name ("oculus-agent-symbolic") {
+            icon = new Gtk.Image.from_icon_name ("orbylis-agent-symbolic") {
                 pixel_size = 24
             };
             update ();

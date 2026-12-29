@@ -1,22 +1,22 @@
-* Mon Dec 28 2026 Oculus Desktop <noreply@oculus-desktop.invalid> - 27.0-7
+* Mon Dec 28 2026 Orbylis Desktop <noreply@orbylis-desktop.invalid> - 27.0-7
 - perf: build the popover when shown and read sessions asynchronously
 
-* Sat Dec 26 2026 Oculus Desktop <noreply@oculus-desktop.invalid> - 27.0-6
+* Sat Dec 26 2026 Orbylis Desktop <noreply@orbylis-desktop.invalid> - 27.0-6
 - test: use GLib fixtures and a private session bus
 
-* Sat Dec 26 2026 Oculus Desktop <noreply@oculus-desktop.invalid> - 27.0-5
+* Sat Dec 26 2026 Orbylis Desktop <noreply@orbylis-desktop.invalid> - 27.0-5
 - test: use the GTestUtils assertions instead of plain assert()
 
-* Fri Dec 25 2026 Oculus Desktop <noreply@oculus-desktop.invalid> - 27.0-4
+* Fri Dec 25 2026 Orbylis Desktop <noreply@orbylis-desktop.invalid> - 27.0-4
 - ci: release from a green main
 - test: cover usage limits, the default agent and running sessions; run tests in CI
 
-* Thu Dec 24 2026 Oculus Desktop <noreply@oculus-desktop.invalid> - 27.0-3
+* Thu Dec 24 2026 Orbylis Desktop <noreply@orbylis-desktop.invalid> - 27.0-3
 - Shown while a coding agent is installed, with each agent's usage limits and the choice of default agent
 
-* Thu Dec 24 2026 Oculus Desktop <noreply@oculus-desktop.invalid> - 27.0-2
+* Thu Dec 24 2026 Orbylis Desktop <noreply@orbylis-desktop.invalid> - 27.0-2
 - The AI Settings link uses the standard popover menu item, with a hover highlight
 
-* Wed Dec 23 2026 Oculus Desktop <noreply@oculus-desktop.invalid> - 27.0-1
+* Wed Dec 23 2026 Orbylis Desktop <noreply@orbylis-desktop.invalid> - 27.0-1
 - First package
 

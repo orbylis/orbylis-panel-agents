@@ -1,9 +1,9 @@
-Name:           oculus-panel-agents
+Name:           orbylis-panel-agents
 Version:        27.0
 Release:        %autorelease -b 9
 Summary:        Coding agents indicator for the panel
 License:        GPL-2.0-or-later AND GPL-3.0-or-later
-URL:            https://github.com/oculus-desktop/oculus-panel-agents
+URL:            https://github.com/orbylis/orbylis-panel-agents
 # This spec lives in the source repository; the archive is "git archive" of the released commit
 Source0:        %{name}-%{version}.tar.gz
 
@@ -22,8 +22,8 @@ BuildRequires:  pkgconfig(granite-7)
 BuildRequires:  pkgconfig(gtk4) >= 4.22
 BuildRequires:  pkgconfig(wingpanel-9)
 
-Requires:       oculus-agent >= 27.0-4
-Requires:       oculus-icons >= 27.0-7
+Requires:       orbylis-agent >= 27.0-4
+Requires:       orbylis-icons >= 27.0-7
 
 %description
 The panel indicator that lists the installed coding agents and how much of

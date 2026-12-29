@@ -1,4 +1,4 @@
-# The indicator's own sources against a fake oculus-agent and session records of the test's own
+# The indicator's own sources against a fake orbylis-agent and session records of the test's own
 test_schemas = custom_target(
     'gschemas.compiled',
     output: 'gschemas.compiled',

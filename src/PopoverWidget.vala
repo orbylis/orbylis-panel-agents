@@ -1,6 +1,6 @@
 /*
  * SPDX-License-Identifier: GPL-2.0-or-later
- * SPDX-FileCopyrightText: 2026 Oculus Desktop Project
+ * SPDX-FileCopyrightText: 2026 Orbylis Desktop Project
  */
 
 public class Agents.PopoverWidget : Gtk.Box {
@@ -278,7 +278,7 @@ public class Agents.PopoverWidget : Gtk.Box {
                 valign = CENTER
             };
             choice.update_property (Gtk.AccessibleProperty.LABEL, agent.name, -1);
-            var icon = new Gtk.Image.from_icon_name ("oculus-agent-" + agent.id) {
+            var icon = new Gtk.Image.from_icon_name ("orbylis-agent-" + agent.id) {
                 pixel_size = 32
             };
             title = new Gtk.Box (HORIZONTAL, 6) {

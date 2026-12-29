@@ -1,6 +1,6 @@
 /*
  * SPDX-License-Identifier: GPL-2.0-or-later
- * SPDX-FileCopyrightText: 2026 Oculus Desktop Project
+ * SPDX-FileCopyrightText: 2026 Orbylis Desktop Project
  */
 
 public class Agents.Session : Object {
@@ -12,7 +12,7 @@ public class Agents.Session : Object {
 }
 
 /**
- * The coding agent sessions that oculus-agent has recorded in $XDG_RUNTIME_DIR/oculus-agent. A record whose process is
+ * The coding agent sessions that orbylis-agent has recorded in $XDG_RUNTIME_DIR/orbylis-agent. A record whose process is
  * gone (the launcher was killed before it could clean up) is ignored and removed.
  */
 public class Agents.Sessions : Object {
@@ -33,7 +33,7 @@ public class Agents.Sessions : Object {
     }
 
     private Sessions () {
-        directory = Path.build_filename (Environment.get_variable ("XDG_RUNTIME_DIR") ?? Environment.get_tmp_dir (), "oculus-agent");
+        directory = Path.build_filename (Environment.get_variable ("XDG_RUNTIME_DIR") ?? Environment.get_tmp_dir (), "orbylis-agent");
         DirUtils.create_with_parents (directory, 0700);
         try {
             monitor = File.new_for_path (directory).monitor_directory (FileMonitorFlags.NONE);
