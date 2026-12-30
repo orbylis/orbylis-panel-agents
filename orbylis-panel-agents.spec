@@ -18,9 +18,9 @@ BuildRequires:  pkgconfig(glib-2.0)
 BuildRequires:  pkgconfig(gio-2.0)
 BuildRequires:  pkgconfig(gobject-2.0)
 BuildRequires:  pkgconfig(json-glib-1.0)
-BuildRequires:  pkgconfig(granite-7)
+BuildRequires:  pkgconfig(granite-9)
 BuildRequires:  pkgconfig(gtk4) >= 4.22
-BuildRequires:  pkgconfig(wingpanel-9)
+BuildRequires:  pkgconfig(orbylispanel)
 
 Requires:       orbylis-agent >= 27.0-4
 Requires:       orbylis-icons >= 27.0-7
@@ -44,7 +44,7 @@ their usage limits is left.
 
 %files
 %license COPYING
-%{_libdir}/wingpanel-9/libagents.so
+%{_libdir}/orbylispanel/libagents.so
 %{_datadir}/metainfo/*.metainfo.xml
 
 %changelog

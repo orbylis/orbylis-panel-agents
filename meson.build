@@ -14,7 +14,7 @@ libdir = prefix / get_option('libdir')
 add_global_arguments('-DGETTEXT_PACKAGE="@0@"'.format(gettext_name), language:'c')
 add_project_arguments('-DG_LOG_DOMAIN="org.orbylis.panel.agents"', language:'c')
 
-wingpanel_dep = dependency('wingpanel-9')
+wingpanel_dep = dependency('orbylispanel')
 wingpanel_indicatorsdir = wingpanel_dep.get_variable('indicatorsdir', pkgconfig_define: ['libdir', libdir])
 
 config_data = configuration_data()
@@ -38,7 +38,7 @@ plug_deps = [
     dependency('gio-2.0'),
     dependency('gobject-2.0'),
     dependency('json-glib-1.0'),
-    dependency('granite-7'),
+    dependency('granite-9'),
     dependency('gtk4', version: '>= 4.22'),
     meson.get_compiler('c').find_library('m', required: false),
     meson.get_compiler('vala').find_library('posix'),
